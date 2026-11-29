@@ -184,6 +184,10 @@ namespace video_fec {
       // would fall back to the host's percentage exactly when there is loss to protect against.
       resume_since_ms_ = now_ms;
       loss_window_ = {};
+      // The clean and decay clocks of the discarded history must not count the unknown interval:
+      // resume as protected by the held epoch and demand the whole wait again before a release.
+      clean_since_ms_ = -1;
+      released_ms_ = -1;
     }
     loss_window_.record(data, missing, now_ms);
     last_estimate_ = loss_window_.estimate(now_ms);
@@ -204,7 +208,7 @@ namespace video_fec {
     return idle_resumed_ms_ >= 0 && idle_resumed_ms_ > last_report_ms_;
   }
 
-  unsigned controller_t::percentage(std::size_t data_shards, std::size_t min_parity, std::int64_t now_ms) const {
+  unsigned controller_t::percentage(std::size_t data_shards, std::size_t min_parity, std::int64_t now_ms) {
     if (fixed_) {
       return *fixed_;
     }
@@ -231,7 +235,53 @@ namespace video_fec {
       if (!estimate || (*estimate == 0 && now_ms - resume_since_ms_ < loss_window_t::duration_ms)) {
         return fallback_;
       }
-      loss = *estimate;
+      if (*estimate > 0) {
+        if (released_ms_ >= 0) {
+          // Loss returned after a release. Within a few seconds it means the release removed
+          // protection that was still needed: demand more clean time before the next one, and
+          // re-arm no weaker than what was released, as the parity read as clean seconds.
+          if (now_ms - released_ms_ <= premature_release_ms) {
+            release_delay_ms_ = release_delay_ms_ > 0 ? std::min(release_delay_ms_ * 2, release_backoff_maximum_ms) :
+                                                        loss_window_t::duration_ms;
+            epoch_loss_ = std::max(*estimate, released_loss_);
+          } else {
+            epoch_loss_ = *estimate;
+          }
+          released_ms_ = -1;
+        } else {
+          // Protected: follow the estimate up, never down. A falling estimate only says the
+          // parity in place is absorbing the loss, not that the link has recovered.
+          epoch_loss_ = std::max(epoch_loss_, *estimate);
+        }
+        clean_since_ms_ = -1;
+        loss = epoch_loss_;
+      } else if (released_ms_ >= 0) {
+        // Released and still clean: a release that stays safe halves the extra wait.
+        if (release_delay_ms_ > 0 && now_ms >= decay_at_ms_) {
+          release_delay_ms_ /= 2;
+          decay_at_ms_ = now_ms + release_delay_ms_ + loss_window_t::duration_ms;
+        }
+        return 0;
+      } else {
+        // The loss history has expired. Keep the protection that silenced the loss until the
+        // stream has stayed clean for the extra time earlier premature releases earned.
+        if (clean_since_ms_ < 0) {
+          clean_since_ms_ = now_ms;
+        }
+        if (epoch_loss_ == 0) {
+          // Started clean and stayed clean: zero protects nothing and is not a release, so a
+          // first loss does not pay the premature-release penalty.
+          return 0;
+        }
+        if (now_ms - clean_since_ms_ < release_delay_ms_) {
+          loss = epoch_loss_;
+        } else {
+          released_ms_ = now_ms;
+          released_loss_ = epoch_loss_;
+          decay_at_ms_ = now_ms + release_delay_ms_ + loss_window_t::duration_ms;
+          return 0;
+        }
+      }
     }
     return select_percentage(loss, data_shards, min_parity, automatic_maximum);
   }
@@ -272,6 +322,21 @@ namespace video_fec {
 
   std::optional<budget_t::change_t> budget_t::observe(unsigned requested, std::int64_t now_ms) {
     std::lock_guard lock {mutex_};
+    // Arming protection is urgent: with no allowance, the first request is adopted at once
+    // instead of waiting for a completed window. The encoder target still has to be lowered
+    // and accepted before any frame carries the new allowance.
+    if (allowance_ == 0 && requested > 0) {
+      const auto target = std::min(requested, max_wire_percentage);
+      window_start_ms_ = now_ms;
+      window_peak_ = requested;
+      const auto kbps = encoder_kbps_for(video_kbps_, target);
+      if (requested_kbps_ == kbps && now_ms - requested_ms_ < window_ms) {
+        return std::nullopt;
+      }
+      requested_kbps_ = kbps;
+      requested_ms_ = now_ms;
+      return change_t {target, kbps};
+    }
     if (window_start_ms_ < 0 || now_ms < window_start_ms_) {
       window_start_ms_ = now_ms;
       window_peak_ = requested;
@@ -286,9 +351,16 @@ namespace video_fec {
     window_start_ms_ = now_ms;
     window_peak_ = requested;
 
-    // Ignore one-point wobble, but always allow turning protection on or off.
-    const auto difference = target > allowance_ ? target - allowance_ : allowance_ - target;
-    if (target == allowance_ || (difference < 2 && target && allowance_)) {
+    // Ignore one-point wobble on the way down, but always allow turning protection on or off. A
+    // raise must clear a step (more than 5 points, rounded-up fifth of the allowance), so the
+    // encoder is not reconfigured, with a keyframe on some, for jitter.
+    if (target == allowance_) {
+      return std::nullopt;
+    }
+    if (target < allowance_ && target && allowance_ - target < 2) {
+      return std::nullopt;
+    }
+    if (target > allowance_ && allowance_ && target - allowance_ < std::max(6U, (allowance_ + 4) / 5)) {
       return std::nullopt;
     }
     const auto kbps = encoder_kbps_for(video_kbps_, target);

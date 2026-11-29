@@ -105,6 +105,12 @@ namespace video_fec {
     /// nothing received, and so no summary. Below the client's 1 s period, to allow for jitter.
     static constexpr std::int64_t idle_gap_ms = 750;
 
+    /// Loss reported this soon after a release means the protection it removed was still needed.
+    static constexpr std::int64_t premature_release_ms = 4000;
+
+    /// Longest extra clean time demanded before a release after repeated premature ones.
+    static constexpr std::int64_t release_backoff_maximum_ms = 160000;
+
     /**
      * @param fallback The host's fixed percentage, used while automatic mode lacks feedback.
      * @param fixed The client's fixed percentage, or nothing for automatic mode.
@@ -124,8 +130,16 @@ namespace video_fec {
     /// Note that the host is sending a frame now. Call it before percentage() for each frame.
     void sent(std::int64_t now_ms);
 
-    /// The percentage to request for a frame of @p data_shards packets.
-    unsigned percentage(std::size_t data_shards, std::size_t min_parity, std::int64_t now_ms) const;
+    /**
+     * @brief The percentage to request for a frame of @p data_shards packets.
+     *
+     * While loss is reported it follows the loss estimate, never below the strongest of the
+     * current protected period. The summary counts data shards only, so parity that absorbs the
+     * loss reads as a clean link: once the history expires, protection is kept for the extra clean
+     * time earlier premature releases earned (loss within premature_release_ms of a release
+     * doubles it, a release that holds halves it), then released.
+     */
+    unsigned percentage(std::size_t data_shards, std::size_t min_parity, std::int64_t now_ms);
 
     /// The loss estimate automatic mode would use now, for logging.
     std::optional<double> estimate(std::int64_t now_ms) const;
@@ -146,6 +160,12 @@ namespace video_fec {
     std::int64_t last_sent_ms_ = -1;
     /// When the host last started sending again after a pause of at least idle_gap_ms.
     std::int64_t idle_resumed_ms_ = -1;
+    std::int64_t clean_since_ms_ = -1;  ///< When the loss history first expired after a loss.
+    std::int64_t released_ms_ = -1;  ///< Negative while protected, the release time afterwards.
+    std::int64_t decay_at_ms_ = -1;  ///< A release that stays clean until then halves the extra wait.
+    std::int64_t release_delay_ms_ = 0;  ///< Extra clean time demanded before the next release.
+    double epoch_loss_ = 0;  ///< Highest estimate of the current protected period.
+    double released_loss_ = 0;  ///< The estimate the released protection was selected for.
   };
 
   /**
@@ -153,7 +173,9 @@ namespace video_fec {
    *
    * The encoder runs at video * 100 / (100 + F), so data plus parity fit the budget. The
    * percentage the encoder is sized for is the allowance; frames never carry more FEC than it.
-   * Each one-second window's peak request becomes a new encoder target. Raising protection waits
+   * Each one-second window's peak request becomes a new encoder target. A raise must clear a step
+   * (more than 5 points and a fifth of the allowance) so the encoder is not reconfigured, with a
+   * keyframe on some, for jitter; arming protection from zero is adopted at once. Raising protection waits
    * until the encoder has lowered its bitrate; lowering it takes effect at once. A change the
    * encoder has not confirmed is requested again after a window.
    */

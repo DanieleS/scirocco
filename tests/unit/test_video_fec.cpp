@@ -324,13 +324,12 @@ TEST(VideoFecTest, BudgetRequestsOncePerWindow) {
 
 TEST(VideoFecTest, BudgetRetriesARefusedChangeOncePerWindow) {
   budget_t budget {24000, 0};
-  budget.observe(30, 0);
-  const auto first = budget.observe(30, 1000);
+  const auto first = budget.observe(30, 0);
   ASSERT_TRUE(first);
 
   // The encoder never confirmed it: protection must not stay frozen at 0%.
-  EXPECT_FALSE(budget.observe(30, 1999));
-  const auto retry = budget.observe(30, 2000);
+  EXPECT_FALSE(budget.observe(30, 999));
+  const auto retry = budget.observe(30, 1000);
   ASSERT_TRUE(retry);
   EXPECT_EQ(retry->encoder_kbps, first->encoder_kbps);
   EXPECT_EQ(budget.allowance(), 0u);
@@ -341,12 +340,42 @@ TEST(VideoFecTest, BudgetRetriesARefusedChangeOncePerWindow) {
 
 TEST(VideoFecTest, BudgetRaisesProtectionOnlyAfterTheEncoderMakesRoom) {
   budget_t budget {24000, 0};
-  budget.observe(30, 0);
-  const auto request = budget.observe(30, 1000);
+  const auto request = budget.observe(30, 0);
   ASSERT_TRUE(request);
   EXPECT_EQ(budget.allowance(), 0u);
   budget.applied(request->encoder_kbps);
   EXPECT_EQ(budget.allowance(), 30u);
+}
+
+TEST(VideoFecTest, BudgetArmsProtectionFromZeroWithoutWaitingForTheWindow) {
+  budget_t budget {24000, 0};
+  EXPECT_FALSE(budget.observe(0, 0));
+  const auto request = budget.observe(1, 100);
+  ASSERT_TRUE(request);
+  EXPECT_EQ(request->percentage, 1u);
+}
+
+TEST(VideoFecTest, BudgetRaisesNeedAClearStepWhileDropsStayImmediate) {
+  budget_t budget {24000, 20};
+  // 20 to 25 is five points: jitter. Six clears the bar.
+  budget.observe(25, 0);
+  EXPECT_FALSE(budget.observe(25, 1000));
+  budget.observe(26, 1000);
+  const auto raise = budget.observe(26, 2000);
+  ASSERT_TRUE(raise);
+  EXPECT_EQ(raise->percentage, 26u);
+
+  // The relative floor rounds up: at 29% a raise needs six points, so 29 to 34 is jitter.
+  budget_t mid {10000, 29};
+  mid.observe(34, 0);
+  EXPECT_FALSE(mid.observe(34, 1000));
+  mid.observe(35, 1000);
+  EXPECT_TRUE(mid.observe(35, 2000));
+
+  // A drop of two points is still taken.
+  budget_t drop {24000, 20};
+  drop.observe(18, 0);
+  EXPECT_TRUE(drop.observe(18, 1000));
 }
 
 TEST(VideoFecTest, BudgetIgnoresOnePointWobbleButNotZero) {
@@ -355,8 +384,7 @@ TEST(VideoFecTest, BudgetIgnoresOnePointWobbleButNotZero) {
   EXPECT_FALSE(budget.observe(11, 1000));
 
   budget_t from_zero {24000, 0};
-  from_zero.observe(1, 0);
-  EXPECT_TRUE(from_zero.observe(1, 1000));
+  EXPECT_TRUE(from_zero.observe(1, 0));
 
   budget_t to_zero {24000, 1};
   to_zero.observe(0, 0);
@@ -387,4 +415,126 @@ TEST(VideoFecTest, EncoderTargetIsSizedFromTheBudgetWhenApplied) {
   budget.applied(applied);
   EXPECT_EQ(budget.allowance(), 0u);
   EXPECT_EQ(budget.encoder_kbps(), 12000);
+}
+
+// ---- release backoff: parity that absorbs loss must not read as a recovered link ----
+
+namespace {
+  // Clean one-second summaries for @p from..@p to inclusive, 1 s apart.
+  void clean_reports(controller_t &control, std::uint32_t &seq, std::int64_t from, std::int64_t to) {
+    for (auto t = from; t <= to; t += 1000) {
+      ASSERT_TRUE(control.report(seq++, 10000, 0, t));
+    }
+  }
+
+  // A loss at 0 ms, a clean stretch until the release at 10 s, then a premature loss at 12 s
+  // that makes the next release wait 20 s. Returns the controller at 12 s with `seq` advanced.
+  void premature_release(controller_t &control, std::uint32_t &seq) {
+    ASSERT_TRUE(control.report(seq++, 10000, 3000, 0));
+    EXPECT_GT(control.percentage(100, 2, 1000), 0u);  // arms the epoch the frame thread would query
+    clean_reports(control, seq, 1000, 10000);
+    EXPECT_EQ(control.percentage(100, 2, 10000), 0u);  // released
+    ASSERT_TRUE(control.report(seq++, 10000, 2000, 12000));
+    EXPECT_GT(control.percentage(100, 2, 12000), 0u);
+  }
+}  // namespace
+
+TEST(VideoFecTest, ProtectionHoldsTheStrongestLossOfItsEpochWhileLossContinues) {
+  controller_t control {20, std::nullopt};
+  ASSERT_TRUE(control.report(1, 10000, 3000, 0));
+  const auto strong = control.percentage(100, 2, 1000);
+  EXPECT_GT(strong, 0u);
+  for (unsigned second = 2; second <= 10; ++second) {
+    ASSERT_TRUE(control.report(second, 10000, 30, second * 1000 - 1000));  // 0.3% once the parity landed
+  }
+  ASSERT_TRUE(control.report(11, 10000, 30, 10000));
+  EXPECT_EQ(control.percentage(100, 2, 10000), strong);
+}
+
+TEST(VideoFecTest, PrematureReleaseDemandsMoreCleanTimeBeforeTheNextRelease) {
+  controller_t control {20, std::nullopt};
+  std::uint32_t seq = 1;
+  premature_release(control, seq);
+  clean_reports(control, seq, 13000, 21000);
+  EXPECT_GT(control.percentage(100, 2, 21000), 0u);  // the fresh loss is still inside the window
+  clean_reports(control, seq, 22000, 22000);
+  EXPECT_GT(control.percentage(100, 2, 22000), 0u);  // clean read: the doubled wait starts
+  clean_reports(control, seq, 23000, 31000);
+  EXPECT_GT(control.percentage(100, 2, 31000), 0u);  // nine clean seconds do not release
+  clean_reports(control, seq, 32000, 32000);
+  EXPECT_EQ(control.percentage(100, 2, 32000), 0u);  // ten do
+}
+
+TEST(VideoFecTest, LossDuringTheWaitRestartsTheCleanClock) {
+  controller_t control {20, std::nullopt};
+  std::uint32_t seq = 1;
+  premature_release(control, seq);
+  clean_reports(control, seq, 13000, 22000);
+  EXPECT_GT(control.percentage(100, 2, 22000), 0u);  // the wait starts
+  clean_reports(control, seq, 23000, 29000);
+  EXPECT_GT(control.percentage(100, 2, 29000), 0u);  // seven clean seconds so far
+  ASSERT_TRUE(control.report(seq++, 10000, 100, 29500));  // a fresh loss resets the clock
+  EXPECT_GT(control.percentage(100, 2, 29500), 0u);
+  clean_reports(control, seq, 30500, 49500);
+  EXPECT_GT(control.percentage(100, 2, 49500), 0u);  // the fresh clean clock just started
+  clean_reports(control, seq, 50500, 59000);
+  EXPECT_GT(control.percentage(100, 2, 59000), 0u);  // 9.5 s clean since the reset
+  clean_reports(control, seq, 59500, 59500);
+  EXPECT_EQ(control.percentage(100, 2, 59500), 0u);  // 10 s clean since the reset, not since 22 s
+}
+
+TEST(VideoFecTest, SafeReleasesHalveTheExtraWait) {
+  controller_t control {20, std::nullopt};
+  std::uint32_t seq = 1;
+  premature_release(control, seq);  // the next release waits 20 s
+  clean_reports(control, seq, 13000, 22000);
+  EXPECT_GT(control.percentage(100, 2, 22000), 0u);  // clean read: the doubled wait starts
+  clean_reports(control, seq, 23000, 31000);
+  EXPECT_GT(control.percentage(100, 2, 31000), 0u);
+  clean_reports(control, seq, 32000, 32000);
+  EXPECT_EQ(control.percentage(100, 2, 32000), 0u);  // released after 20 clean seconds
+  clean_reports(control, seq, 33000, 62000);
+  EXPECT_EQ(control.percentage(100, 2, 62000), 0u);  // still clean past the decay point: the wait halves to 10 s
+  clean_reports(control, seq, 63000, 64000);
+  ASSERT_TRUE(control.report(seq++, 10000, 3000, 64500));  // loss much later is a fresh episode, not premature
+  EXPECT_GT(control.percentage(100, 2, 64500), 0u);
+  clean_reports(control, seq, 65500, 74500);
+  EXPECT_GT(control.percentage(100, 2, 74500), 0u);  // the loss expired: the halved wait starts
+  clean_reports(control, seq, 75500, 83500);
+  EXPECT_GT(control.percentage(100, 2, 83500), 0u);  // nine clean seconds
+  clean_reports(control, seq, 84500, 84500);
+  EXPECT_EQ(control.percentage(100, 2, 84500), 0u);  // released after 10 clean seconds, not 20
+}
+
+TEST(VideoFecTest, FeedbackGapRestartsTheCleanWait) {
+  controller_t control {20, std::nullopt};
+  std::uint32_t seq = 1;
+  premature_release(control, seq);
+  clean_reports(control, seq, 13000, 22000);
+  EXPECT_GT(control.percentage(100, 2, 22000), 0u);  // clean read: the wait starts
+  send_frames(control, 22000, 30500);
+  ASSERT_TRUE(control.report(seq++, 10000, 0, 30500));  // feedback dies for 8.5 s: unknown, not clean
+  EXPECT_EQ(control.percentage(100, 2, 30500), 20u);  // the resume window holds the fallback
+  clean_reports(control, seq, 31500, 40500);
+  EXPECT_GT(control.percentage(100, 2, 40500), 0u);  // the wait restarts, not credited from 22 s
+  clean_reports(control, seq, 41500, 49500);
+  EXPECT_GT(control.percentage(100, 2, 49500), 0u);  // nine clean seconds since the restart
+  clean_reports(control, seq, 50500, 50500);
+  EXPECT_EQ(control.percentage(100, 2, 50500), 0u);  // released ten seconds after the restart
+}
+
+TEST(VideoFecTest, StartupZeroIsNotARelease) {
+  controller_t control {0, std::nullopt};
+  ASSERT_TRUE(control.report(1, 10000, 0, 0));
+  EXPECT_EQ(control.percentage(100, 2, 0), 0u);
+  ASSERT_TRUE(control.report(2, 10000, 2000, 1000));  // the first loss
+  EXPECT_GT(control.percentage(100, 2, 1000), 0u);  // arms without any penalty
+  for (std::int64_t t = 2000; t <= 10000; t += 1000) {
+    ASSERT_TRUE(control.report(static_cast<unsigned>(t / 1000 + 1), 10000, 0, t));
+    if (t == 5000) {
+      EXPECT_GT(control.percentage(100, 2, t), 0u);  // still protected mid-window
+    }
+  }
+  ASSERT_TRUE(control.report(12, 10000, 0, 11000));
+  EXPECT_EQ(control.percentage(100, 2, 11000), 0u);  // released after the plain window, not 20 s
 }
