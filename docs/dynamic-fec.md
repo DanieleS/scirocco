@@ -67,6 +67,14 @@ than 3 s without a summary, clears the host's loss history.
   is older than 3 s. Reported loss raises protection at once, but dropping to 0%
   needs 10 clean seconds of summaries, both at the start of a session and after a gap;
   until then the host keeps `fec_percentage`.
+- **Release backoff.** The summary counts data shards only, so parity that absorbs the
+  loss makes the link look clean. While loss keeps arriving, the host therefore holds
+  the strongest loss estimate of the protected period instead of following it down.
+  After a release, loss within 4 s means the release was premature: the next one waits
+  for an extra 10 s of clean summaries, doubling on each repeat up to 160 s, and
+  re-arms no weaker than what was released. A release that holds halves the extra wait.
+  A gap in the feedback restarts the wait. This mitigates the cycle of release, loss and
+  re-arm on a bandwidth-limited link; it is not a guarantee.
 
 The model assumes independent losses. Bursty Wi-Fi loss can be worse than it predicts.
 
@@ -79,8 +87,10 @@ the client's configured bitrate (capped by `max_bitrate`), minus the audio allow
 `budget * 100 / (100 + F)`, so data plus parity fit within the budget.
 
 At most once a second, the host turns the peak percentage requested during that
-second into a new encoder bitrate. Changes of one percentage point are ignored,
-but moving to or from 0% always goes through. The encoder thread computes the
+second into a new encoder bitrate. Drops of one percentage point are ignored, and a
+raise must exceed 5 points and a fifth of the current allowance (rounded up), so that
+jitter does not reconfigure the encoder. Moving to or from 0% always goes through, and
+arming protection from 0% is adopted at once instead of waiting for the window to close. The encoder thread computes the
 bitrate from the current budget when it applies the change. The change is applied only if the
 encoder can reconfigure in place without a keyframe (NVENC with its rate-control
 reset turned off for this purpose, or AMF). An encoder that would have to be
