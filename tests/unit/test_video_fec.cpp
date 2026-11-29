@@ -494,16 +494,16 @@ TEST(VideoFecTest, SafeReleasesHalveTheExtraWait) {
   clean_reports(control, seq, 32000, 32000);
   EXPECT_EQ(control.percentage(100, 2, 32000), 0u);  // released after 20 clean seconds
   clean_reports(control, seq, 33000, 62000);
-  EXPECT_EQ(control.percentage(100, 2, 62000), 0u);  // still clean past the decay point: the wait halves to 10 s
+  EXPECT_EQ(control.percentage(100, 2, 62000), 0u);  // still clean past the decay point: the extra wait halves to 5 s
   clean_reports(control, seq, 63000, 64000);
   ASSERT_TRUE(control.report(seq++, 10000, 3000, 64500));  // loss much later is a fresh episode, not premature
   EXPECT_GT(control.percentage(100, 2, 64500), 0u);
   clean_reports(control, seq, 65500, 74500);
-  EXPECT_GT(control.percentage(100, 2, 74500), 0u);  // the loss expired: the halved wait starts
-  clean_reports(control, seq, 75500, 83500);
-  EXPECT_GT(control.percentage(100, 2, 83500), 0u);  // nine clean seconds
-  clean_reports(control, seq, 84500, 84500);
-  EXPECT_EQ(control.percentage(100, 2, 84500), 0u);  // released after 10 clean seconds, not 20
+  EXPECT_GT(control.percentage(100, 2, 74500), 0u);  // the loss expired: the halved wait (10 s to 5 s) starts
+  clean_reports(control, seq, 75500, 78500);
+  EXPECT_GT(control.percentage(100, 2, 78500), 0u);  // four clean seconds
+  clean_reports(control, seq, 79500, 79500);
+  EXPECT_EQ(control.percentage(100, 2, 79500), 0u);  // released after 5 clean seconds, not 10
 }
 
 TEST(VideoFecTest, FeedbackGapRestartsTheCleanWait) {
