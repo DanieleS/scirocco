@@ -4200,6 +4200,32 @@ are detected during the stream. The host log reports hook readiness or failure.
 
 @note{Legacy configurations may still use @code{rtss_disable_vsync_ullm}. Sunshine continues to accept the old key and maps it to @code{frame_limiter_disable_vsync}.}
 
+### quick_suspend
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Lets clients pause and resume the running game from the stream menu. While the game is suspended it stops using the CPU and GPU, and it resumes where it left off.
+            <br><br>
+            <b>Notes</b>:
+            <ul>
+                <li>Windows only.</li>
+            </ul>
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}disabled@endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            quick_suspend = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ## Game Telemetry
 
 Reads live values out of a running game — health, party, score, whatever a
