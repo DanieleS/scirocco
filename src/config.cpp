@@ -1013,6 +1013,7 @@ namespace config {
     false,  // host_adaptive_pacing (experimental loss-responsive packet spacing; default off)
     20,  // pyrowave_critical_fec_percentage
     false,  // client_roaming (experimental; default off)
+    false,  // quick_suspend (default off)
     false,  // experimental_packed_444 (experimental; default off)
 
     ENCRYPTION_MODE_NEVER,  // lan_encryption_mode
@@ -2320,6 +2321,7 @@ namespace config {
     bool_f(vars, "pacing_group_demand_limit", stream.pacing_group_demand_limit);
     bool_f(vars, "host_adaptive_pacing", stream.host_adaptive_pacing);
     bool_f(vars, "client_roaming", stream.client_roaming);
+    bool_f(vars, "quick_suspend", stream.quick_suspend);
     bool_f(vars, "experimental_packed_444", stream.experimental_packed_444);
     if (stream.video_max_batch_size_kb == 0) {
       stream.video_max_batch_size_kb = 64;

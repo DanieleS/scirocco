@@ -216,6 +216,9 @@ namespace stream {
 
   std::vector<session_info_t> get_all_session_info();
 
+  /// Whether a session other than the game's own client is live: a secondary game client, a Remote Monitor or a remote input.
+  bool has_guest_sessions();
+
   void request_idr_for_all_sessions();
 
   /**

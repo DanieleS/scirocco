@@ -1246,6 +1246,13 @@ namespace stream {
     return result;
   }
 
+  bool has_guest_sessions() {
+    const auto sessions = rtsp_stream::get_sessions_snapshot();
+    return std::ranges::any_of(sessions, [](const auto &session) {
+      return session && (session->secondary_game_client || session->remote_role != remote_session::role_e::game);
+    });
+  }
+
 #ifdef _WIN32
   struct deferred_stream_start_t {
     std::optional<framegen::stream_start_policy_t> policy;

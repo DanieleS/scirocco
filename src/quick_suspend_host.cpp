@@ -48,15 +48,6 @@ namespace quick_suspend_host {
     /// One suspend or resume at a time (they list processes and write to disk).
     std::mutex op_mutex;
 
-    std::optional<held_t> held_snapshot() {
-      std::lock_guard lock {state_mutex};
-      return held;
-    }
-
-    void changed() {
-      revision_counter.fetch_add(1, std::memory_order_acq_rel);
-    }
-
     status_t make_status(const state_e state, const reason_e reason, std::string title, std::string program = {}) {
       status_t status;
       status.state.state = state;
@@ -66,6 +57,20 @@ namespace quick_suspend_host {
       return status;
     }
 
+    status_t refused(const reason_e reason, std::string title, std::string program = {}) {
+      return make_status(state_e::refused, reason, std::move(title), std::move(program));
+    }
+
+#ifdef _WIN32
+    std::optional<held_t> held_snapshot() {
+      std::lock_guard lock {state_mutex};
+      return held;
+    }
+
+    void changed() {
+      revision_counter.fetch_add(1, std::memory_order_acq_rel);
+    }
+
     status_t suspended_status(const held_t &suspended, const bool resuming) {
       auto status = make_status(resuming ? state_e::resuming : state_e::suspended, reason_e::none, suspended.journal.app_title);
       status.state.suspended_count = static_cast<std::uint16_t>(std::min<std::size_t>(suspended.count, 0xFFFF));
@@ -73,11 +78,6 @@ namespace quick_suspend_host {
       return status;
     }
 
-    status_t refused(const reason_e reason, std::string title, std::string program = {}) {
-      return make_status(state_e::refused, reason, std::move(title), std::move(program));
-    }
-
-#ifdef _WIN32
     std::uint64_t now_ms() {
       return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
     }
@@ -243,12 +243,12 @@ namespace quick_suspend_host {
         BOOST_LOG(info) << "Quick Suspend: "sv << current->journal.app_title << " runs again ("sv << recovery.resumed.size() << " process(es) resumed, "sv << why << ')';
       } else {
         // What failed stays in the journal for the watchdog and the next start.
-        for (const auto &[record, error] : recovery.failed) {
-          BOOST_LOG(error) << "Quick Suspend: "sv << record.name << " (pid "sv << record.pid << ") could not be resumed ("sv << error << ", "sv << why << ')';
+        for (const auto &[record, failure] : recovery.failed) {
+          BOOST_LOG(error) << "Quick Suspend: "sv << record.name << " (pid "sv << record.pid << ") could not be resumed ("sv << failure << ", "sv << why << ')';
         }
-        std::string error;
-        if (!quick_suspend::windows::save_journal_locked(journal_directory(), quick_suspend::remaining_after(current->journal, recovery), &error)) {
-          BOOST_LOG(error) << "Quick Suspend: "sv << error;
+        std::string save_error;
+        if (!quick_suspend::windows::save_journal_locked(journal_directory(), quick_suspend::remaining_after(current->journal, recovery), &save_error)) {
+          BOOST_LOG(error) << "Quick Suspend: "sv << save_error;
         }
       }
       {
@@ -416,8 +416,8 @@ namespace quick_suspend_host {
     const auto &recovered = *result.recovered;
     BOOST_LOG(info) << "Quick Suspend: resumed "sv << recovered.recovery.resumed.size() << " process(es) of "sv << recovered.journal.app_title
                     << " that a host left suspended ("sv << recovered.recovery.gone << " had already exited)"sv;
-    for (const auto &[record, error] : recovered.recovery.failed) {
-      BOOST_LOG(error) << "Quick Suspend: "sv << record.name << " (pid "sv << record.pid << ") could not be resumed ("sv << error << "); the next start tries again"sv;
+    for (const auto &[record, failure] : recovered.recovery.failed) {
+      BOOST_LOG(error) << "Quick Suspend: "sv << record.name << " (pid "sv << record.pid << ") could not be resumed ("sv << failure << "); the next start tries again"sv;
     }
 #endif
   }
