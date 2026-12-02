@@ -50,6 +50,7 @@ extern "C" {
 #include "display_device.h"
 #include "display_helper_integration.h"
 #include "focus_hints.h"
+#include "launch_curtain.h"
 #include "globals.h"
 #include "hardware_metrics_session.h"
 #include "host_stats.h"
@@ -992,6 +993,13 @@ namespace stream {
       safe::mail_raw_t::event_t<focus_hints::kind_t> focus_hint_events;
       // Sequence number of the last focus hint sent; only touched by the control thread
       std::uint32_t focus_hint_sequence;
+
+      // The launch curtain (launch_curtain.h): this launch was offered `0x5548` and the control
+      // stream is the encrypted one. Only the control thread touches the rest.
+      bool launch_curtain_enabled = false;
+      bool launch_curtain_done = false;
+      std::uint32_t launch_curtain_launch_id = 0;
+      std::uint64_t launch_curtain_revision = 0;
     } control;
 
     // This session's subscription to the focus detector, zero when it has none. Written by
@@ -2064,6 +2072,58 @@ namespace stream {
     return 0;
   }
 
+  /**
+   * @brief Tell the client where its launch's curtain is, when that changed since the last send.
+   * @details The tracker thread only posts to the hub; this runs on the control thread, which
+   *          also sends the current state when the peer first appears. Nothing is sent after a
+   *          lifting phase: one send is enough, the client lifts on the first.
+   */
+  int send_launch_curtain(session_t *session) {
+    auto &control = session->control;
+    if (!control.launch_curtain_enabled || control.launch_curtain_done || !control.peer) {
+      return 0;
+    }
+
+    const auto current = launch_curtain::hub().state_for(control.launch_curtain_launch_id);
+    if (!current) {
+      // A newer launch replaced the curtain: this stream has nothing more to say.
+      control.launch_curtain_done = true;
+      return 0;
+    }
+    if (current->first == control.launch_curtain_revision) {
+      return 0;
+    }
+
+    const auto frame = launch_curtain::encode(current->second);
+    if (!frame) {
+      BOOST_LOG(warning) << "Couldn't encode the launch curtain state"sv;
+      control.launch_curtain_revision = current->first;
+      return -1;
+    }
+
+    std::array<std::uint8_t, sizeof(control_header_v2) + launch_curtain::max_frame_size> plaintext {};
+    control_header_v2 header {};
+    header.type = launch_curtain::packet_type;
+    header.payloadLength = static_cast<std::uint16_t>(frame->size());
+    std::memcpy(plaintext.data(), &header, sizeof(header));
+    std::copy(frame->begin(), frame->end(), plaintext.begin() + sizeof(control_header_v2));
+
+    std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size> encrypted_payload;
+    auto payload = encode_control(session, std::string_view(reinterpret_cast<const char *>(plaintext.data()), sizeof(control_header_v2) + frame->size()), encrypted_payload);
+    if (session->broadcast_ref->control_server.send(payload, control.peer)) {
+      TUPLE_2D(port, addr, platf::from_sockaddr_ex((sockaddr *) &control.peer->address.address));
+      BOOST_LOG(warning) << "Couldn't send launch curtain state to ["sv << addr << ':' << port << ']';
+
+      // The revision stays: the next pass of the control loop sends it again.
+      return -1;
+    }
+
+    control.launch_curtain_revision = current->first;
+    control.launch_curtain_done = launch_curtain::lifts(current->second.phase);
+    BOOST_LOG(debug) << "Sent launch curtain state: phase "sv << static_cast<int>(current->second.phase) << ", sequence "sv << current->second.sequence;
+    return 0;
+  }
+
   int send_resolution_change(session_t *session, int width, int height) {
     if (!session->control.peer) {
       BOOST_LOG(warning) << "Couldn't send resolution change, still waiting for PING from Moonlight"sv;
@@ -2900,6 +2960,8 @@ namespace stream {
                 send_focus_hint(session, *kind);
               }
             }
+
+            send_launch_curtain(session);
 
             // The sample period (500 ms) is longer than this loop's ENet wait.
             tick_adaptive_pacing(session, now);
@@ -5517,6 +5579,8 @@ namespace stream {
       session->control.hdr_queue = mail->event<video::hdr_info_t>(mail::hdr);
       session->control.focus_hint_events = mail->event<focus_hints::kind_t>(mail::focus_hint);
       session->control.focus_hint_sequence = 0;
+      session->control.launch_curtain_enabled = launch_session.launch_curtain_described && (config.encryptionFlagsEnabled & SS_ENC_CONTROL_V2);
+      session->control.launch_curtain_launch_id = launch_session.id;
       session->control.legacy_input_enc_iv = launch_session.iv;
       session->control.cipher = crypto::cipher::gcm_t {
         launch_session.gcm_key,

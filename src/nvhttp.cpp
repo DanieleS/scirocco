@@ -108,6 +108,7 @@
   #include "platform/linux/private_display_resume_policy.h"
 #endif
 
+#include "launch_curtain.h"
 #include "process.h"
 #include "rtsp.h"
 #include "rtsp_pending_policy.h"
@@ -3450,6 +3451,8 @@ namespace nvhttp {
           playstation_gamepad_mask & launch_session->gcmap & 0xFFFF :
           0;
       launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
+      launch_session->launch_curtain_requested =
+        launch_curtain::offered(config::input.launch_curtain) && util::from_view(get_arg(args, "rlLaunchCurtain", "0")) == 1;
       launch_session->client_vrr_requested = util::from_view(get_arg(args, "clientVrrRequested", "0"));
       launch_session->client_display_luminance = parse_launch_client_luminance(args, true);
       auto color_app_ctx = launch_app_ctx;
@@ -4450,6 +4453,10 @@ namespace nvhttp {
       tree.put("root.ServerCodecModeSupport", codec_mode_flags);
       // Capability bit for clients: this host reads the screen luminance they report at launch.
       tree.put("root.ClientLuminanceSupported", 1);
+      // Clients that see this may ask for a launch curtain at launch (launch_curtain.h).
+      if (launch_curtain::offered(config::input.launch_curtain)) {
+        tree.put("root.LaunchCurtainVersion", launch_curtain::serverinfo_version);
+      }
 
       tree.put("root.PairStatus", pair_status);
     // This is the host's outbound physical link, not measured end-to-end
@@ -4859,6 +4866,49 @@ namespace nvhttp {
 
         return;
       }
+    }
+
+    /**
+     * @brief The directory a launched app's game window is looked for under, UTF-8.
+     * @details The Steam install directory for a Steam app, else the app's working directory, else
+     *          the folder of its command. Empty when none is known (the Desktop, a URL).
+     */
+    std::string launch_curtain_game_directory(const proc::ctx_t &app) {
+      if (!app.steam_id.empty() && !app.steam_install_dir.empty()) {
+        return app.steam_install_dir;
+      }
+      if (!app.working_dir.empty()) {
+        return app.working_dir;
+      }
+      if (app.cmd.empty()) {
+        return {};
+      }
+      return proc::find_working_directory(app.cmd, proc::proc.get_env()).string();
+    }
+
+    /**
+     * @brief A launch that asked for a launch curtain and started `app`: follow it.
+     * @details Offered only when there is a game window to wait for and the stream is a normal
+     *          game stream. Sets `launch_curtain_offered`, which DESCRIBE reads. Nothing runs
+     *          for a launch that didn't ask.
+     */
+    void follow_launch_curtain(const proc::ctx_t &app, int appid, const std::shared_ptr<rtsp_stream::launch_session_t> &launch_session) {
+      if (!launch_session->launch_curtain_requested || launch_session->input_only || launch_session->secondary_game_client ||
+          launch_session->role != remote_session::role_e::game) {
+        return;
+      }
+      auto directory = launch_curtain_game_directory(app);
+      if (!launch_curtain::has_game_window_to_wait_for(directory, app.cmd)) {
+        BOOST_LOG(debug) << "Launch curtain: no game window to wait for, not offered"sv;
+        return;
+      }
+      launch_curtain::target_t target;
+      target.launch_id = launch_session->id;
+      target.install_dir = std::move(directory);
+      target.app_running = [appid]() {
+        return proc::proc.running() == appid;
+      };
+      launch_session->launch_curtain_offered = launch_curtain::start_tracker(std::move(target));
     }
 
     void resume(bool &host_audio, resp_https_t response, req_https_t request, int current_appid, bool normal_app_transition = true, bool launched_from_applist = false, std::uint64_t trace_id = 0);
@@ -5981,6 +6031,10 @@ launch_session->exact_target_hold.reset();
 
             return;
           }
+
+          // This launch started the app (a resume or an app already running never gets here), so
+          // it may be offered a launch curtain: DESCRIBE checks the stream's role.
+          follow_launch_curtain(*requested_app, appid, launch_session);
         }
       } else {
         tree.put("root.<xmlattr>.status_code", 403);
