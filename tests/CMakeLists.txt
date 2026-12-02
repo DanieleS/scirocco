@@ -1584,6 +1584,11 @@ sunshine_register_component(NAME test_component_encoder_probe_policy TEST_SOURCE
 sunshine_register_component(NAME test_component_video_packed444 TEST_SOURCE unit/test_video_packed444.cpp)
 sunshine_register_component(NAME test_component_focus_hints TEST_SOURCE unit/test_focus_hints.cpp
     PRODUCT_SOURCES "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/focus_hints.cpp")
+sunshine_register_component(NAME test_component_launcher_prompt TEST_SOURCE unit/test_launcher_prompt.cpp
+    PRODUCT_SOURCES "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/launcher_prompt.cpp")
+sunshine_register_component(NAME test_component_launch_curtain TEST_SOURCE unit/test_launch_curtain.cpp
+    PRODUCT_SOURCES "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/launch_curtain.cpp"
+        "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/launcher_prompt.cpp")
 sunshine_register_component(NAME test_component_client_roaming TEST_SOURCE unit/test_client_roaming.cpp
     PRODUCT_SOURCES "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/client_roaming.cpp"
     INCLUDE_DIRECTORIES "${OPENSSL_INCLUDE_DIR}"

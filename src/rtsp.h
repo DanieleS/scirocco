@@ -78,6 +78,13 @@ namespace rtsp_stream {
     // DESCRIBE offered client roaming to this launch (client_roaming.h): only then does the stream
     // accept roaming datagrams, so a config change after DESCRIBE can't enable it for this session.
     bool client_roaming_offered = false;
+    // The launch asked for a launch curtain (`rlLaunchCurtain=1`) while `launch_curtain` was on.
+    bool launch_curtain_requested = false;
+    // The launch started its app and the host follows it (launch_curtain.h): DESCRIBE offers
+    // `0x5548` to a normal game stream, and only then does the stream send the curtain's state.
+    bool launch_curtain_offered = false;
+    // DESCRIBE listed `0x5548` to this launch's stream.
+    bool launch_curtain_described = false;
 
     std::string device_name;
     std::string unique_id;

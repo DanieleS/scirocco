@@ -915,6 +915,45 @@ controller of another client. This option does not create or redirect controller
     </tr>
 </table>
 
+### launch_curtain
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Let a client keep its own loading screen over the stream while a game starts, until the
+            game's window is in front, instead of showing the Windows desktop, store windows and
+            splash screens. Only a launch that asks for it (`rlLaunchCurtain=1`) gets one;
+            Moonlight, Artemis and other clients see the stream as before. The stream runs
+            underneath the curtain the whole time, so the curtain adds no delay to it.
+            <br><br>
+            While a curtain is up the host looks at the PC four times a second and lifts the curtain
+            once the game's window has been in front for two looks. A launcher that wants a sign in or
+            an update (Steam, Epic Games, the EA app, Ubisoft Connect, the Xbox app, Battle.net, GOG
+            Galaxy, the Riot Client) and Windows' administrator prompt turn the curtain into a card
+            for the player; the host never clicks or types into them. The curtain always lifts: when
+            the launched app closes, when the client shows the PC's screen, and 45 seconds after the
+            launch whatever the PC shows. An app with no known game folder, one whose command only
+            opens a launcher's own window, and a resume have no curtain. Windows only.
+            <br><br>
+            The host lists `LaunchCurtainVersion` `1` in `/serverinfo` and offers control message
+            `0x5548` (`a=x-rl-control:0x5548`) in DESCRIBE only to a launch that asked.
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            disabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            launch_curtain = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### capture_provider
 
 <table>

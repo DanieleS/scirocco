@@ -38,6 +38,7 @@ extern "C" {
 #include "config.h"
 #include "client_roaming.h"
 #include "focus_hints.h"
+#include "launch_curtain.h"
 #include "host_stream_control.h"
 #include "globals.h"
 #include "input.h"
@@ -222,6 +223,9 @@ namespace rtsp_stream {
     snapshot->av_ping_payload = av_ping_payload;
     snapshot->control_connect_data = control_connect_data;
     snapshot->client_roaming_offered = client_roaming_offered;
+    snapshot->launch_curtain_requested = launch_curtain_requested;
+    snapshot->launch_curtain_offered = launch_curtain_offered;
+    snapshot->launch_curtain_described = launch_curtain_described;
     snapshot->unique_id = unique_id;
     snapshot->client_uuid = client_uuid;
     snapshot->client_name = client_name;
@@ -2201,6 +2205,15 @@ namespace rtsp_stream {
     if (config::stream.client_roaming) {
       ss << client_roaming::sdp_attribute << std::endl;
       session->client_roaming_offered = true;
+    }
+
+    // Launch curtain (launch_curtain.h): only a launch that asked and whose app this launch
+    // started, on a normal game stream with the encrypted control stream. Others see no change.
+    session->launch_curtain_described = false;
+    if (session->launch_curtain_offered && config::input.launch_curtain && !session->input_only &&
+        !session->secondary_game_client && session->role == remote_session::role_e::game) {
+      ss << launch_curtain::sdp_attribute << std::endl;
+      session->launch_curtain_described = true;
     }
 
     if (video::last_encoder_probe_supported_ref_frames_invalidation) {
