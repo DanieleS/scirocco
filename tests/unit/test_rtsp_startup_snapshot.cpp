@@ -31,6 +31,9 @@ namespace {
     ls.av_ping_payload = "ping-payload";
     ls.control_connect_data = 0xABCDu;
     ls.client_roaming_offered = true;
+    ls.launch_curtain_requested = true;
+    ls.launch_curtain_offered = true;
+    ls.launch_curtain_described = true;
     ls.unique_id = "unique-id";
     ls.client_uuid = "client-uuid";
     ls.client_name = "client-name";
@@ -87,6 +90,9 @@ TEST(RtspStartupSnapshot, CopiesAllConsumedFields) {
   EXPECT_EQ(clone->av_ping_payload, source.av_ping_payload);
   EXPECT_EQ(clone->control_connect_data, source.control_connect_data);
   EXPECT_EQ(clone->client_roaming_offered, source.client_roaming_offered);
+  EXPECT_EQ(clone->launch_curtain_requested, source.launch_curtain_requested);
+  EXPECT_EQ(clone->launch_curtain_offered, source.launch_curtain_offered);
+  EXPECT_EQ(clone->launch_curtain_described, source.launch_curtain_described);
   EXPECT_EQ(clone->unique_id, source.unique_id);
   EXPECT_EQ(clone->client_uuid, source.client_uuid);
   EXPECT_EQ(clone->client_name, source.client_name);

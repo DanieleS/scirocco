@@ -1074,6 +1074,7 @@ namespace config {
     false,  // enable input only mode
     true,  // forward_rumble
     false,  // focus_hints
+    false,  // launch_curtain
     capture_action::provider_t::gamebar,  // capture_provider
   };
 
@@ -2390,6 +2391,7 @@ namespace config {
     bool_f(vars, "legacy_ordering", sunshine.legacy_ordering);
     bool_f(vars, "forward_rumble", input.forward_rumble);
     bool_f(vars, "focus_hints", input.focus_hints);
+    bool_f(vars, "launch_curtain", input.launch_curtain);
     {
       std::string capture_provider;
       string_f(vars, "capture_provider", capture_provider);

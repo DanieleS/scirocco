@@ -377,6 +377,7 @@ namespace config {
     bool forward_rumble;
 
     bool focus_hints;  ///< Tell clients that ask when a text field takes focus. Windows only.
+    bool launch_curtain;  ///< Tell clients that ask when a launched game's window is in front (launch_curtain.h). Windows only.
     capture_action::provider_t capture_provider;  ///< Tool that carries out clients' capture actions. Windows only.
   };
 
