@@ -154,9 +154,20 @@ namespace launcher_prompt {
   }
 
   bool opens_launcher_itself(std::string_view command) {
-    const auto [program, rest] = split_program(command);
+    auto [program, rest] = split_program(command);
     if (program.empty()) {
       return false;
+    }
+    // An unquoted path may hold spaces ("C:\Program Files (x86)\Steam\steam.exe -bigpicture"):
+    // the program then ends at the first ".exe".
+    const auto trimmed = trim(command);
+    if (trimmed.front() != '"' && !launcher_of(program)) {
+      const auto lowered_command = lower(trimmed);
+      const auto exe = lowered_command.find(".exe");
+      if (exe != std::string::npos && exe + 4 > program.size()) {
+        program = std::string {trimmed.substr(0, exe + 4)};
+        rest = std::string {trim(trimmed.substr(exe + 4))};
+      }
     }
     const auto target = lower(program);
     const auto arguments = lower(rest);
