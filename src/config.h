@@ -302,6 +302,7 @@ namespace config {
     bool host_adaptive_pacing;  ///< Experimental loss-responsive packet spacing for ordinary video, never changing encoder bitrate or FPS (default off).
     int pyrowave_critical_fec_percentage;  ///< Parity on the PyroWave shards holding the coarsest wavelet level (at least 2 shards); 0 = none.
     bool client_roaming;  ///< Experimental: offer client roaming in DESCRIBE and move a session to a proven new client address (default off).
+    bool quick_suspend;  ///< Quick Suspend: pause and resume the running game from the stream menu (Windows only, default off).
     bool experimental_packed_444;  ///< Experimental: offer packed 4:4:4 in a 4:2:0 frame (native NVENC D3D11 only) in DESCRIBE (default off).
 
     // Video encryption settings for LAN and WAN streams

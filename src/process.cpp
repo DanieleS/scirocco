@@ -3167,6 +3167,31 @@ namespace proc {
     }
   }
 
+  std::vector<uint32_t> proc_t::running_app_pids() {
+    std::vector<uint32_t> pids;
+    if (!has_trackable_running_app()) {
+      return pids;
+    }
+
+    try {
+      if (_process) {
+        pids.push_back(static_cast<uint32_t>(_process.id()));
+      }
+    } catch (...) {
+    }
+
+    try {
+      for (const auto pid : process_group_pids(_process_group)) {
+        pids.push_back(static_cast<uint32_t>(pid));
+      }
+    } catch (...) {
+    }
+
+    std::sort(pids.begin(), pids.end());
+    pids.erase(std::unique(pids.begin(), pids.end()), pids.end());
+    return pids;
+  }
+
   running_app_state_t proc_t::running_app_state() const {
     running_app_state_t state;
     state.has_active_app = _app_id > 0;

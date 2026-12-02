@@ -1077,6 +1077,8 @@
     "dd_hdr_request_override": "HDR request override",
     "dd_snapshot_exclude_devices": "Exclude devices from snapshots",
     "frame_limiter_disable_vsync": "Disable VSYNC during streams",
+    "quick_suspend": "Quick Suspend",
+    "quick_suspend_desc": "Lets clients pause and resume the running game from the stream menu. Windows only.",
     "frame_limiter_enable": "Enable frame limiter",
     "frame_limiter_provider": "Frame limiter provider",
     "lossless_scaling_path": "Lossless Scaling executable",
