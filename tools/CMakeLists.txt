@@ -125,6 +125,17 @@ target_link_libraries(scirocco-benchmark-scene
         ${PLATFORM_LIBRARIES})
 target_compile_options(scirocco-benchmark-scene PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
 
+# Quick Suspend's watchdog: the host starts it before it suspends a game, and it resumes what the
+# journal names if the host exits first. It shares the journal and process code with the host
+# (src/quick_suspend.*) and needs nothing else of it, so it starts fast and cannot fail on host state.
+add_executable(scirocco_quick_suspend_watchdog
+        quick_suspend_watchdog/main.cpp
+        ${CMAKE_SOURCE_DIR}/src/quick_suspend.cpp
+        ${CMAKE_SOURCE_DIR}/src/platform/windows/quick_suspend.cpp)
+set_target_properties(scirocco_quick_suspend_watchdog PROPERTIES CXX_STANDARD 23)
+target_link_libraries(scirocco_quick_suspend_watchdog PRIVATE nlohmann_json::nlohmann_json shell32)
+target_compile_options(scirocco_quick_suspend_watchdog PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
+
 # Owns a global shortcut in the interactive user's session; the machine host
 # validates the exact child and console session before accepting its IPC.
 add_executable(sunshine_end_stream_hotkey end_stream_hotkey.cpp)

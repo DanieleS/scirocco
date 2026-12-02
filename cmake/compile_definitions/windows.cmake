@@ -159,6 +159,7 @@ foreach(_sunshine_versioned_tool IN ITEMS
         playnite-launcher
         sunshine_wgc_capture
         scirocco-benchmark-scene
+        scirocco_quick_suspend_watchdog
         sunshine_end_stream_hotkey
         sunshine_display_helper)
     if(TARGET "${_sunshine_versioned_tool}")
@@ -184,6 +185,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/windows/misc.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/misc.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/host_stats.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/quick_suspend.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/quick_suspend.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/ipc/pipes.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/ipc/pipes.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/ipc/misc_utils.h"

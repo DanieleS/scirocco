@@ -158,6 +158,9 @@ namespace proc {
 #ifdef _WIN32
     running_app_state_t running_app_state() const;
     bool running_app_contains_pid(uint32_t pid);
+    // The verified processes of the running app (its root process and the members of its job), for
+    // Quick Suspend; the same set running_app_contains_pid() matches, listed once.
+    std::vector<uint32_t> running_app_pids();
 #endif
 
     // Hot-update app list and environment without disrupting a running app
