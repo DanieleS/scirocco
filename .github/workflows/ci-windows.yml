@@ -964,13 +964,22 @@ jobs:
 
           foreach ($exe in $executables) {
             if (Test-Path -LiteralPath $exe) {
-              & cv2pdb64.exe $exe
-              if ($LASTEXITCODE -ne 0) {
-                throw "PDB conversion failed for $exe (exit code $LASTEXITCODE)."
-              }
+              # cv2pdb can crash (access violation) on DWARF it cannot digest;
+              # retry, then ship the binary without symbols rather than lose the build.
               $pdb = [System.IO.Path]::ChangeExtension($exe, '.pdb')
-              if (-not (Test-Path -LiteralPath $pdb)) {
-                throw "PDB conversion produced no symbols for $exe."
+              $converted = $false
+              foreach ($attempt in 1..3) {
+                & cv2pdb64.exe $exe
+                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $pdb)) {
+                  $converted = $true
+                  break
+                }
+                Write-Host "::warning::PDB conversion attempt $attempt failed for $exe (exit code $LASTEXITCODE)."
+              }
+              if (-not $converted) {
+                Write-Host "::warning::PDB conversion failed for $exe; its symbols are not published."
+                Remove-Item -LiteralPath $pdb -Force -ErrorAction SilentlyContinue
+                $global:LASTEXITCODE = 0
               }
             }
           }
