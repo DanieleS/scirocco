@@ -93,6 +93,7 @@ namespace stream {
     std::shared_ptr<video_fec::controller_t> fec_control;
     std::shared_ptr<video_fec::budget_t> fec_budget;
     int mlFeatureFlags;
+    bool capture_timing = false;  ///< Client opted in (x-ml-video.captureTiming): 16-byte frame header, clock probes answered.
     int controlProtocolType;
     int audioQosType;
     int videoQosType;

@@ -31,6 +31,7 @@ constexpr int MAX_RTP_HEADER_SIZE = 16, SS_ENC_VIDEO = 4, START_PACING_REJECTED 
 struct video_packet_raw_t { char bytes[32]; };
 struct video_packet_enc_prefix_t { char bytes[32]; };
 struct video_short_frame_header_t { char bytes[8]; };
+constexpr std::size_t capture_timing_bytes = 8;
 namespace pyrowave {
   namespace protocol { constexpr int BITSTREAM_FORMAT = 3; }
   namespace policy { @DETAIL_MAX@ }
@@ -45,6 +46,7 @@ struct config_t {
                framerate = 120, encodingFramerate = 120000, framerateX100 = 12000;
            bool input_only = false; } monitor;
   int packetsize = 1392, encryptionFlagsEnabled = 0, minRequiredFecPackets = 2;
+  bool capture_timing = false;
   // Dynamic FEC is off in these sessions: the bitrate request goes to the encoder as is.
   struct fec_budget_t { int set_video_kbps(int kbps) { return kbps; } };
   std::shared_ptr<fec_budget_t> fec_budget;
@@ -125,6 +127,7 @@ std::pair<size_t, size_t> pace(int cap, bool encrypted = false, bool pyro = fals
                                      (monitor.bitrate > 0 ? monitor.bitrate : monitor.client_requested_bitrate);
   session->video.pacing_bitrate_kbps.store(pacing_bitrate_kbps, std::memory_order_relaxed);
   video_short_frame_header_t frame_header{};
+  const std::size_t frame_header_size = sizeof(frame_header) + (session->config.capture_timing ? capture_timing_bytes : 0);
   const std::size_t payload_blocksize = blocksize - sizeof(video_packet_raw_t);
   const std::size_t min_parity_shards = session->config.minRequiredFecPackets;
   std::uint64_t logged_remote_pacing_bps = 0;
