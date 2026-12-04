@@ -139,10 +139,32 @@ The host keeps sending the usual HDR mode and metadata control messages.
 
 PyroWave frames use Vibepollo's existing video transport: RTP, the
 `NV_VIDEO_PACKET` header and FEC block layout (up to four blocks), optional
-AES-GCM, and the 8-byte short frame header in front of the first payload. The frame
+AES-GCM, and a short frame header in front of the first payload. The base header
+is 8 bytes, with an optional capture timestamp when both peers negotiate capture
+timing (below). The frame
 header `frameType` is always `2` (IDR). moonlight-common-c trims the last payload
 to `lastPayloadLen` as it does for AV1. The host ignores IDR and
 reference-invalidation requests for PyroWave sessions.
+
+### Capture timing
+
+Any codec, not only PyroWave. The host advertises `x-ss-video.captureTiming:1`
+in DESCRIBE. The client opts in with `x-ml-video.captureTiming:1` in ANNOUNCE;
+without the opt-in the frame header stays 8 bytes and the probes below are ignored.
+With it, every frame's header is 16 bytes: the base header followed by an unsigned
+little-endian 64-bit host-monotonic capture-start timestamp in microseconds (0 when
+unavailable). The extra bytes count toward payload length, `lastPayloadLen`, shard
+alignment, FEC, pacing and encryption, and PyroWave record alignment is computed
+behind the 16-byte header. The header type stays `0x01` and the RTP timestamp keeps
+its presentation semantics.
+
+The client estimates the host clock offset with unsequenced control messages on the
+generic channel. `0x5520` (client to host) carries the client's monotonic send time.
+The `0x5521` reply carries that time, then the host receive and send times from the
+same clock as the capture timestamp. Each field is an unsigned little-endian 64-bit
+microsecond count. The ids differ from Nonary's `0x5510`/`0x5511` because `0x5510` is
+this host's FEC summary. As with every control message, protocol 13 wraps the payload
+in the v2 header and AES-GCM; the unencrypted protocol sends only the 16-bit type.
 
 Every PyroWave frame is independent, so a lost packet costs at most
 that frame, and with record framing usually only the detail it carried (see
