@@ -60,6 +60,7 @@ extern "C" {
 #include "sync.h"
 #include "thread_pool.h"
 #include "video.h"
+#include "video_policy.h"
 #include "video_fec.h"
 
 namespace asio = boost::asio;
@@ -2511,7 +2512,7 @@ namespace rtsp_stream {
       // overrides capture pacing, an inconsistent value caps the stream to the wrong fps.
       if (config.monitor.framerateX100 > 0 && config.monitor.framerate > 0) {
         int fps_from_x100 = (int) std::lround(config.monitor.framerateX100 / 100.0);
-        if (fps_from_x100 != config.monitor.framerate) {
+        if (!video::policy::exact_framerate_matches(config.monitor.framerateX100, 100, config.monitor.framerate)) {
           BOOST_LOG(warning) << "clientRefreshRateX100 ("
                              << config.monitor.framerateX100 << " = " << fps_from_x100
                              << "fps) disagrees with maxFPS (" << config.monitor.framerate
