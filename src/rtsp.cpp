@@ -801,13 +801,7 @@ namespace rtsp_stream {
 
       startup_pool.start(1);
 
-      next_socket = std::make_shared<socket_t>(io_context, [this](std::shared_ptr<socket_t> socket, msg_t &&msg) {
-        handle_msg(std::move(socket), std::move(msg));
-      });
-
-      acceptor.async_accept(next_socket->sock, [this](const auto &ec) {
-        handle_accept(ec);
-      });
+      accept_next();
 
       return 0;
     }
@@ -828,14 +822,26 @@ namespace rtsp_stream {
     }
 
     void handle_accept(const boost::system::error_code &ec) {
-      if (ec) {
-        BOOST_LOG(error) << "Couldn't accept incoming connections: "sv << ec.message();
-
-        // Stop server
-        clear();
+      if (ec == boost::asio::error::operation_aborted || io_context.stopped() || stopping.load(std::memory_order_acquire)) {
+        // Shutdown cancels the pending accept: this is not a failure
         return;
       }
 
+      if (ec) {
+        // Only the pending accept failed. Keep active streams and launch tickets intact.
+        next_socket.reset();
+        BOOST_LOG(warning) << "RTSP accept failed ("sv << ec.message() << "), retrying in "sv << retry_delay.count() << " ms"sv;
+        retry_timer.expires_after(retry_delay);
+        retry_delay = std::min(retry_delay * 2, std::chrono::milliseconds {2000});
+        retry_timer.async_wait([this](const boost::system::error_code &timer_error) {
+          if (!timer_error) {
+            accept_next();
+          }
+        });
+        return;
+      }
+
+      retry_delay = initial_retry_delay;
       auto socket = std::move(next_socket);
       boost::system::error_code remote_ec;
       const auto remote_endpoint = socket->sock.remote_endpoint(remote_ec);
@@ -863,6 +869,14 @@ namespace rtsp_stream {
       }
 
       // Queue another asynchronous accept for the next incoming connection
+      accept_next();
+    }
+
+    void accept_next() {
+      if (io_context.stopped() || stopping.load(std::memory_order_acquire) || !acceptor.is_open()) {
+        return;
+      }
+
       next_socket = std::make_shared<socket_t>(io_context, [this](std::shared_ptr<socket_t> socket, msg_t &&msg) {
         handle_msg(std::move(socket), std::move(msg));
       });
@@ -1591,15 +1605,26 @@ namespace rtsp_stream {
      * @brief Stop the RTSP server.
      */
     void stop_startup_pool() {
+      // The acceptor is closed by close() on the RTSP thread, never from here
       stopping.store(true, std::memory_order_release);
-      boost::system::error_code ec;
-      acceptor.close(ec);
       startup_pool.stop();
       startup_pool.join();
     }
 
+    /**
+     * @brief Wake the RTSP thread without closing the acceptor from another thread.
+     */
     void stop() {
       io_context.stop();
+    }
+
+    /**
+     * @brief Close the listener and drop all state. Call from the RTSP thread.
+     */
+    void close() {
+      boost::system::error_code ec;
+      retry_timer.cancel();
+      acceptor.close(ec);
       clear();
     }
 
@@ -1934,6 +1959,9 @@ namespace rtsp_stream {
 
     boost::asio::io_context io_context;
     tcp::acceptor acceptor {io_context};
+    static constexpr auto initial_retry_delay = std::chrono::milliseconds {100};
+    std::chrono::milliseconds retry_delay {initial_retry_delay};
+    boost::asio::steady_timer retry_timer {io_context};
     boost::asio::steady_timer raised_timer {io_context};
     thread_pool_util::ThreadPool startup_pool;
     host_stream_control::startup_dispatch_t startup_tasks;
@@ -3047,7 +3075,7 @@ namespace rtsp_stream {
         }
       }
 
-      server.clear();
+      server.close();
     }};
 
     // Wait for shutdown
