@@ -157,6 +157,16 @@ TEST(VideoOutputPolicy, KeepsConfiguredVirtualOutputWhenAnotherVirtualDisplayEnu
   );
 }
 
+TEST(FramerateX100, ExactRateMustBeWithinToleranceOfMaxFps) {
+  EXPECT_TRUE(video::policy::exact_framerate_matches(11988, 100, 120));
+  EXPECT_TRUE(video::policy::exact_framerate_matches(11897, 100, 120));
+  EXPECT_TRUE(video::policy::exact_framerate_matches(118970732, 1'000'000, 120));
+  EXPECT_FALSE(video::policy::exact_framerate_matches(6000, 100, 120));
+  EXPECT_FALSE(video::policy::exact_framerate_matches(11800, 100, 120));
+  EXPECT_FALSE(video::policy::exact_framerate_matches(14400, 100, 120));
+  EXPECT_FALSE(video::policy::exact_framerate_matches(0, 100, 120));
+}
+
 TEST(VideoOutputPolicy, FallsBackToFirstActiveVirtualOutputWithoutConfiguredAffinity) {
   const std::array<std::string, 2> active_outputs {
     "\\\\.\\DISPLAY54",

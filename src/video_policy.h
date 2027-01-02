@@ -97,6 +97,12 @@ namespace video::policy {
 
   rational_t framerate_x100_to_rational(std::int32_t value);
 
+  /**
+   * Whether an exact client rate (`exact_value` in 1/`units_per_hz` Hz) agrees with the requested
+   * maxFPS: within 1 fps, or 1.5% for high rates. Panels sold as 120 Hz often run near 119 Hz.
+   */
+  bool exact_framerate_matches(std::int64_t exact_value, std::int64_t units_per_hz, int framerate);
+
   struct encoder_requirements_t {
     bool hdr = false;
     bool yuv444 = false;
